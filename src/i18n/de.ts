@@ -10,6 +10,7 @@ export const de: TranslationDictionary = {
   },
   actions: {
     backToRecipeBrowser: "Zur Rezeptübersicht",
+		backToRecipe: "Zurück zum Rezept",
     selectGuests: "Gäste auswählen",
     openShoppingList: "Einkaufsliste öffnen",
     showRecipeImages: "Rezeptbilder anzeigen",
@@ -27,6 +28,9 @@ export const de: TranslationDictionary = {
     hideAllergens: "Allergenhinweise ausblenden",
     enableFocusMode: "Cookbook in den Vordergrund bringen",
     disableFocusMode: "Cookbook-Fokusmodus beenden",
+    pinRecipe: "Rezept für Schnellzugriff merken",
+    openQuickAccessRecipe:
+      "Schnellzugriff {{number}}: „{{title}}“ öffnen",
   },
   browser: {
     allRecipes: "Alle Rezepte",
@@ -163,6 +167,10 @@ export const de: TranslationDictionary = {
     step: "Schritt {{number}}",
     activeTimers: "Aktive Timer",
     imageLoadError: "Rezeptbild konnte nicht geladen werden.",
+    loadingTechnique: "Grundlagentechnik wird geladen …",
+    techniqueLoadError:
+      "Die Grundlagentechnik konnte nicht geladen werden.",
+    openTechnique: "„{{title}}“ im Kochbuch öffnen",
     openPreparationRecipe: "Öffnen",
     pairsWellWith: "Passt gut zu",
     openPairedRecipe: "„{{title}}“ öffnen",
@@ -244,6 +252,14 @@ export const de: TranslationDictionary = {
       "Die Cookbook-Bibliothek wurde aus dem neuesten gültigen Backup wiederhergestellt.",
     noLibraryBackup:
       "Kein gültiges Backup der Cookbook-Bibliothek wurde gefunden.",
+    recipePinnedForQuickAccess:
+      "„{{title}}“ wurde im Schnellzugriff gespeichert.",
+    recipeAlreadyPinnedForQuickAccess:
+      "„{{title}}“ ist bereits im Schnellzugriff gespeichert.",
+    quickAccessRecipeLimitReached:
+      "Es können maximal {{count}} Rezepte gleichzeitig im Schnellzugriff gespeichert werden.",
+    techniqueNoteNotFound:
+      "Die verlinkte Grundlagentechnik „{{path}}“ wurde nicht gefunden.",
   },
   ingredient: {
     alternativeFor: "Alternative für {{name}}",
@@ -556,6 +572,12 @@ export const de: TranslationDictionary = {
         name: "Allergenhinweise anzeigen",
         description:
           "Zeigt deklarierte Allergene wie Gluten, Laktose oder Ei unter den Zutaten im Kochmodus an.",
+      },
+      displayOnlyUnits: {
+        name: "Einheiten ohne Mengenanzeige",
+        description:
+          "Kommagetrennte Einheiten, bei denen Menge und Einheit ausgeblendet werden. Beispiel: „etwas“ zeigt statt „1 etwas Pfeffer“ nur „Pfeffer“ an.",
+        placeholder: "z. B. etwas, nach Geschmack, nach Belieben",
       },
       preventSidePaneSwipes: {
         name: "Wischgesten im Kochbuch halten",

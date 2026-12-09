@@ -8,6 +8,7 @@ export const en = {
   },
   actions: {
     backToRecipeBrowser: "Back to recipe browser",
+		backToRecipe: "Back to recipe",
     selectGuests: "Select guests",
     openShoppingList: "Open shopping list",
     showRecipeImages: "Show recipe images",
@@ -23,6 +24,9 @@ export const en = {
     hideAllergens: "Hide allergen notices",
     enableFocusMode: "Bring Cookbook to the foreground",
     disableFocusMode: "Exit Cookbook focus mode",
+    pinRecipe: "Save recipe for quick access",
+    openQuickAccessRecipe:
+      "Quick access {{number}}: open “{{title}}”",
   },
   browser: {
     allRecipes: "All recipes",
@@ -160,6 +164,10 @@ export const en = {
     step: "Step {{number}}",
     activeTimers: "Active timers",
     imageLoadError: "Recipe image could not be loaded.",
+    loadingTechnique: "Loading cooking technique…",
+    techniqueLoadError:
+      "The cooking technique could not be loaded.",
+    openTechnique: "Open “{{title}}” inside Cookbook",
     openPreparationRecipe: "Open",
     pairsWellWith: "Pairs well with",
     openPairedRecipe: "Open “{{title}}”",
@@ -240,6 +248,14 @@ export const en = {
       "The Cookbook library was restored from the newest valid backup.",
     noLibraryBackup:
       "No valid Cookbook library backup was found.",
+    recipePinnedForQuickAccess:
+      "“{{title}}” was saved for quick access.",
+    recipeAlreadyPinnedForQuickAccess:
+      "“{{title}}” is already saved for quick access.",
+    quickAccessRecipeLimitReached:
+      "A maximum of {{count}} recipes can be saved for quick access at the same time.",
+    techniqueNoteNotFound:
+      "The linked cooking technique “{{path}}” could not be found.",
   },
   ingredient: {
     alternativeFor: "Alternative for {{name}}",
@@ -546,6 +562,12 @@ export const en = {
         name: "Show allergen notices",
         description:
           "Show declared allergens such as gluten, lactose, or egg below ingredients in cooking mode.",
+      },
+      displayOnlyUnits: {
+        name: "Units without quantity display",
+        description:
+          "Comma-separated units for which both amount and unit are hidden. For example, “to taste” shows “Pepper” instead of “1 to taste Pepper”.",
+        placeholder: "e.g. to taste, as needed",
       },
       preventSidePaneSwipes: {
         name: "Keep cooking swipes inside Cookbook",

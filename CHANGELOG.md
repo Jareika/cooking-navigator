@@ -1,3 +1,32 @@
+## [1.0.3]
+- Improved mobile recipe-browser behaviour while Cookbook focus mode is active.
+- Category and recipe lists no longer allow horizontal touch panning out of view.
+- Pulling down at the top of a browser list is intercepted so Obsidian does not open the Command Palette from the Cookbook scroll gesture.
+- Added configurable display-only ingredient units.
+- Units such as `something`, `by taste`, or `on will` can now hide both their amount and unit in ingredient views.
+- Display-only units are respected in cooking mode, shopping lists, the “already at home” section, and generated shopping-list emails.
+- Made the right-side Cookbook action bar independently vertically scrollable, so all actions remain reachable on small screens.
+- Removed the redundant reload action from the Cookbook action bar; reloading remains available through the existing command.
+- Updated the cooking-mode shopping-list action: recipes use `+` while not selected and a distinct basket icon after being added.
+- Fixed the shopping-planning reset action not returning after a reset followed by new planning changes.
+- The reset action now updates immediately after changing recipes, guests, shopping locations, preparation recipes, manual shopping items, and at-home ingredients.
+- Added configurable action-bar button sizing through Style Settings.
+- Right-side action-bar buttons no longer shrink automatically on smaller screens; the action bar scrolls instead.
+- Added up to ten persistent numbered recipe quick-access slots in the right-side action bar.
+- Recipes can be pinned from cooking mode and opened directly from a numbered quick-access button.
+- Opening a linked preparation recipe now automatically pins the currently opened recipe for quick access.
+- Quick-access slots can be removed with a right-click on mouse-capable devices.
+- Added a two-second long-press gesture for removing quick-access slots on touch-only devices.
+- Removing a quick-access slot renumbers all subsequent slots without gaps.
+- Resetting shopping planning now also clears recipe quick-access slots.
+- Pulling down at the top of the scrollable right-side action bar is intercepted on touch devices to avoid accidentally opening Obsidian commands.
+- Added Cookbook-internal technique links for Markdown notes such as `[[Techniken/Blanchieren|blanchieren]]`.
+- Technique links can be used in cooking instructions, recipe tips, step tips, ingredient notes, and free-text recipe pairings.
+- Linked Markdown notes now open directly inside the Cookbook view instead of requiring a separate Obsidian tab.
+- Opening a technique from a recipe automatically pins the originating recipe in quick access when a slot is available.
+- Added a direct action-bar button for returning from a technique note to the exact cooking page that opened it.
+- Internal Markdown links inside a displayed technique note also remain inside the Cookbook view.
+
 ## [1.0.2]
 
 - Added optional category-specific recipe sort indexes through `categorySortIndexes`.

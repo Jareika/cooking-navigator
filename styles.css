@@ -91,6 +91,18 @@ settings:
     step: 4
     format: px
   -
+    id: cookbook-action-button-size
+    title: Action bar button size
+    title.de: Größe der Aktionsleisten-Buttons
+    description: Side length of buttons in the right-side Cookbook action bar.
+    description.de: Seitenlänge der Buttons in der rechten Cookbook-Aktionsleiste.
+    type: variable-number-slider
+    default: 44
+    min: 36
+    max: 84
+    step: 2
+    format: px
+  -
     id: cookbook-show-category-button-chrome
     title: Show category button chrome
     title.de: Kategorie-Button-Fläche anzeigen
@@ -130,6 +142,7 @@ settings:
 .cookbook-cooking-screen {
   height: 100%;
   padding: 1rem;
+	box-sizing: border-box;
   overflow: auto;
 }
 
@@ -143,7 +156,24 @@ settings:
 .cookbook-recipe-browser-screen {
   box-sizing: border-box;
   overflow: hidden;
+	min-height: 0;
   align-items: stretch;
+}
+
+body.cookbook-focus-mode .cookbook-recipe-browser-screen {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+body.cookbook-focus-mode
+  .cookbook-recipe-browser-screen
+  .cookbook-category-list,
+body.cookbook-focus-mode
+  .cookbook-recipe-browser-screen
+  .cookbook-recipe-grid {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .cookbook-cooking-screen {
@@ -153,8 +183,42 @@ settings:
   gap: 1rem;
 }
 
+.cookbook-technique {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 0.75rem;
+  background: var(--background-primary);
+}
+
+.cookbook-technique-content {
+  min-width: 0;
+  padding: 1rem;
+}
+
+.cookbook-technique-loading {
+  color: var(--text-muted);
+}
+
+.cookbook-technique-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link-color);
+  font: inherit;
+  text-decoration: var(--link-decoration);
+  cursor: pointer;
+}
+
+.cookbook-technique-link:hover {
+  color: var(--link-color-hover);
+  text-decoration: var(--link-decoration-hover);
+}
+
 .cookbook-browser-content {
   min-width: 0;
+	min-height: 0;
 }
 
 .cookbook-recipe-browser-screen .cookbook-browser-content {
@@ -174,18 +238,40 @@ settings:
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+	touch-action: pan-y;
+}
+
+.cookbook-browser-screen > .cookbook-browser-actions,
+.cookbook-cooking-screen > .cookbook-browser-actions {
+  align-self: stretch;
+  max-height: 100%;
+}
+
+.cookbook-reset-shopping-planning-action.is-hidden {
+  display: none;
 }
 
 .cookbook-browser-action {
   display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--cookbook-action-button-size, 44px);
+  height: var(--cookbook-action-button-size, 44px);
+  flex: 0 0 var(--cookbook-action-button-size, 44px);
   place-items: center;
   padding: 0;
   border: 1px solid var(--background-modifier-border);
   border-radius: 0.6rem;
   background: var(--background-secondary);
   color: var(--text-normal);
+}
+
+.cookbook-quick-access-recipe-action {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .cookbook-browser-action:hover {
@@ -292,6 +378,7 @@ settings:
 .cookbook-recipe-browser-screen .cookbook-category-list,
 .cookbook-recipe-browser-screen .cookbook-recipe-grid {
   min-height: 0;
+	overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -361,8 +448,13 @@ settings:
   height: auto;
   min-height: unset;
   padding: 0;
+  box-sizing: border-box;
   overflow: hidden;
   line-height: 0;
+  background: transparent;
+  border-radius: 0.75rem;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .cookbook-recipe-image-card.is-favorite {
@@ -375,6 +467,7 @@ settings:
   height: auto;
   max-width: 100%;
   object-fit: contain;
+	border-radius: inherit;
 }
 
 .cookbook-recipe-card.cookbook-recipe-image-card {
@@ -1502,8 +1595,8 @@ body:not(.cookbook-show-category-button-chrome)
 }
 
 .cookbook-cooking-shopping-action.cookbook-recipe-shopping-button {
-  width: 2.75rem;
-  min-height: 2.75rem;
+  width: var(--cookbook-action-button-size, 44px);
+  min-height: var(--cookbook-action-button-size, 44px);
   padding: 0;
   border-radius: 0.6rem;
 }
@@ -1920,11 +2013,6 @@ body:not(.cookbook-show-cooking-navigation) .cookbook-cooking-footer {
     gap: 0.75rem;
   }
 
-  .cookbook-browser-action {
-    width: 2.5rem;
-    height: 2.5rem;
-  }
-
   .cookbook-browser-layout {
     grid-template-columns: 1fr;
   }
@@ -1966,11 +2054,6 @@ body:not(.cookbook-show-cooking-navigation) .cookbook-cooking-footer {
     min-height: 3.25rem;
   }
   
-  .cookbook-cooking-shopping-action.cookbook-recipe-shopping-button {
-    width: 2.5rem;
-    min-height: 2.5rem;
-  }
-
   .cookbook-active-timer {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }

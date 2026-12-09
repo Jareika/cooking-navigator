@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS: CookbookSettings = {
   confirmShoppingPlanningReset: true,
   showPackageSuggestions: true,
   showIngredientAllergens: true,
+	displayOnlyUnits: [],
   preventSidePaneSwipes: true,
   cookbookFocusMode: false,
   categoryButtons: [],
@@ -80,7 +81,10 @@ const DEFAULT_SETTINGS: CookbookSettings = {
   timerAlarmVolume: 0.8,
   utensils: [],
   selectedUtensilIdsByRecipe: {},
+	quickAccessRecipeIds: [],
 };
+
+export const MAX_QUICK_ACCESS_RECIPES = 10;
 
 const EXAMPLE_LIBRARY: CookbookLibrary = {
   version: 1,
@@ -309,6 +313,16 @@ export default class CookbookPlugin extends Plugin {
   
   isCookbookFocusModeEnabled(): boolean {
     return this.settings.cookbookFocusMode;
+  }
+	
+  getDisplayOnlyUnits(): string[] {
+    return [
+      ...new Set(
+        this.settings.displayOnlyUnits
+          .map((unit) => unit.trim())
+          .filter(Boolean),
+      ),
+    ];
   }
 
   async toggleCookbookFocusMode(): Promise<void> {
@@ -616,7 +630,46 @@ export default class CookbookPlugin extends Plugin {
 	this.settings.manualShoppingItems = [];
 	this.settings.preparedRecipeIds = [];
 	this.settings.lastSelectedCategoryId = undefined;
+	this.settings.quickAccessRecipeIds = [];
 
+    await this.saveSettings();
+  }
+	
+  getQuickAccessRecipeIds(): string[] {
+    return [
+      ...new Set(this.settings.quickAccessRecipeIds),
+    ].slice(0, MAX_QUICK_ACCESS_RECIPES);
+  }
+
+  async pinRecipeForQuickAccess(
+    recipeId: string,
+  ): Promise<"added" | "already-added" | "full"> {
+    const recipeIds = this.getQuickAccessRecipeIds();
+
+    if (recipeIds.includes(recipeId)) {
+      return "already-added";
+    }
+
+    if (recipeIds.length >= MAX_QUICK_ACCESS_RECIPES) {
+      return "full";
+    }
+
+    recipeIds.push(recipeId);
+    this.settings.quickAccessRecipeIds = recipeIds;
+    await this.saveSettings();
+
+    return "added";
+  }
+
+  async removeQuickAccessRecipeAt(index: number): Promise<void> {
+    const recipeIds = this.getQuickAccessRecipeIds();
+
+    if (index < 0 || index >= recipeIds.length) {
+      return;
+    }
+
+    recipeIds.splice(index, 1);
+    this.settings.quickAccessRecipeIds = recipeIds;
     await this.saveSettings();
   }
   

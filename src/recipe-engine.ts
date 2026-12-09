@@ -399,10 +399,7 @@ export function buildRecipePlan(
     manualScaleFactor ??
 	utensilScaleFactor ??
     (packageAnchor
-      ? Math.max(
-          requestedScaleFactor,
-          packageAnchor.resultingScale,
-        )
+      ? packageAnchor.resultingScale
       : automaticScalingDisabled
         ? 1
         : requestedScaleFactor);

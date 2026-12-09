@@ -10,6 +10,7 @@ import { t } from "./i18n";
 export class CookbookSettingTab extends PluginSettingTab {
   private static readonly categoryButtonImageKeyPrefix =
     "categoryButtonImage.";
+	private static readonly displayOnlyUnitsKey = "displayOnlyUnits";
 
   constructor(
     app: App,
@@ -19,6 +20,10 @@ export class CookbookSettingTab extends PluginSettingTab {
   }
 
   getControlValue(key: string): unknown {
+    if (key === CookbookSettingTab.displayOnlyUnitsKey) {
+      return this.plugin.getDisplayOnlyUnits().join(", ");
+    }
+
     const categoryId = this.getCategoryButtonImageCategoryId(key);
 
     if (categoryId !== undefined) {
@@ -34,6 +39,12 @@ export class CookbookSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key === CookbookSettingTab.displayOnlyUnitsKey) {
+      this.plugin.settings.displayOnlyUnits = parseDisplayOnlyUnits(value);
+      await this.plugin.saveSettings();
+      return;
+    }
+
     const categoryId = this.getCategoryButtonImageCategoryId(key);
 
     if (categoryId !== undefined) {
@@ -179,6 +190,17 @@ export class CookbookSettingTab extends PluginSettingTab {
         control: {
           type: "toggle" as const,
           key: "showIngredientAllergens",
+        },
+      },
+      {
+        name: t("settings.cooking.displayOnlyUnits.name"),
+        desc: t("settings.cooking.displayOnlyUnits.description"),
+        control: {
+          type: "text" as const,
+          key: CookbookSettingTab.displayOnlyUnitsKey,
+          placeholder: t(
+            "settings.cooking.displayOnlyUnits.placeholder",
+          ),
         },
       },
       {
@@ -440,4 +462,27 @@ function setPath(
   }
 
   current[lastPart] = value;
+}
+
+function parseDisplayOnlyUnits(value: unknown): string[] {
+  if (typeof value !== "string") {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const units: string[] = [];
+
+  for (const entry of value.split(",")) {
+    const unit = entry.trim();
+    const key = unit.toLocaleLowerCase();
+
+    if (!unit || seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    units.push(unit);
+  }
+
+  return units;
 }

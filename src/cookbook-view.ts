@@ -1,7 +1,9 @@
 import {
   ItemView,
+	MarkdownRenderer,
   Platform,
   setIcon,
+	TFile,
   WorkspaceLeaf,
 } from "obsidian";
 import {
@@ -10,7 +12,9 @@ import {
   isRectangularUtensilDimensions,
 } from "./types";
 import type CookbookPlugin from "./main";
+import { MAX_QUICK_ACCESS_RECIPES } from "./main";
 import { resolveImageUrl } from "./image-utils";
+import { isDisplayOnlyUnit } from "./ingredient-display-utils";
 import type {
   CookbookLibrary,
   CookbookPerson,
@@ -47,7 +51,13 @@ type Screen =
   | { kind: "browser" }
   | { kind: "guests" }
   | { kind: "shopping" }
-  | { kind: "cook"; recipe: Recipe; page: number };
+  | { kind: "cook"; recipe: Recipe; page: number }
+  | {
+      kind: "technique";
+      file: TFile;
+      recipe: Recipe;
+      page: number;
+    };
 
 export class CookbookView extends ItemView {
   private library: CookbookLibrary | null = null;
@@ -60,8 +70,11 @@ export class CookbookView extends ItemView {
   private browserRecipeGridEl: HTMLElement | null = null;
   private guestListEl: HTMLElement | null = null;
   private shoppingContentEl: HTMLElement | null = null;
+  private browserActionsEl: HTMLElement | null = null;
+  private resetShoppingPlanningButton: HTMLButtonElement | null = null;
   private timerUnsubscribers: Array<() => void> = [];
   private recipeBrowserDisplayMode: "cards" | "images" = "cards";
+	private cookingPageByRecipeId = new Map<string, number>();
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -172,6 +185,8 @@ export class CookbookView extends ItemView {
       this.browserRecipeGridEl = null;
       this.guestListEl = null;
       this.shoppingContentEl = null;
+      this.browserActionsEl = null;
+      this.resetShoppingPlanningButton = null;
 
       this.containerEl.empty();
 
@@ -181,8 +196,15 @@ export class CookbookView extends ItemView {
         this.renderGuestSelection();
       } else if (this.screen.kind === "shopping") {
         this.renderShoppingList();
-      } else {
+      } else if (this.screen.kind === "cook") {
         this.renderCookingMode(this.screen.recipe, this.screen.page);
+        return;
+      } else {
+        this.renderTechnique(
+          this.screen.file,
+          this.screen.recipe,
+          this.screen.page,
+        );
         return;
       }
 
@@ -239,10 +261,89 @@ export class CookbookView extends ItemView {
     const layout = content.createDiv("cookbook-browser-layout");
     this.browserCategoryListEl = layout.createDiv("cookbook-category-list");
     this.browserRecipeGridEl = layout.createDiv("cookbook-recipe-grid");
+		
+    this.installFocusModeBrowserScrollGuard(
+      this.browserCategoryListEl,
+    );
+    this.installFocusModeBrowserScrollGuard(
+      this.browserRecipeGridEl,
+    );
 
     this.renderBrowserActions(root);
     this.renderBrowserCategories();
     this.renderBrowserRecipeGrid();
+  }
+	
+  private installFocusModeBrowserScrollGuard(
+    scrollContainer: HTMLElement,
+  ): void {
+    let touchStartY: number | null = null;
+
+    scrollContainer.addEventListener(
+      "touchstart",
+      (event) => {
+        if (!this.plugin.isCookbookFocusModeEnabled()) {
+          return;
+        }
+
+        const touch = event.touches[0];
+
+        if (!touch) {
+          return;
+        }
+
+        touchStartY = touch.clientY;
+      },
+      { capture: true, passive: true },
+    );
+
+    scrollContainer.addEventListener(
+      "touchmove",
+      (event) => {
+        if (
+          !this.plugin.isCookbookFocusModeEnabled() ||
+          touchStartY === null
+        ) {
+          return;
+        }
+
+        const touch = event.touches[0];
+
+        if (!touch) {
+          return;
+        }
+
+        const pullsDownBeyondTop =
+          scrollContainer.scrollTop <= 0 &&
+          touch.clientY > touchStartY;
+
+        if (!pullsDownBeyondTop) {
+          return;
+        }
+
+        if (event.cancelable) {
+          event.preventDefault();
+        }
+
+        event.stopPropagation();
+      },
+      { capture: true, passive: false },
+    );
+
+    const clearTouchStart = (): void => {
+      touchStartY = null;
+    };
+
+    scrollContainer.addEventListener(
+      "touchend",
+      clearTouchStart,
+      { capture: true, passive: true },
+    );
+    scrollContainer.addEventListener(
+      "touchcancel",
+      clearTouchStart,
+      { capture: true, passive: true },
+    );
   }
  
   private refreshBrowserContent(): void {
@@ -797,6 +898,8 @@ export class CookbookView extends ItemView {
 
   private renderBrowserActions(parent: HTMLElement): void {
     const actions = parent.createDiv("cookbook-browser-actions");
+		this.browserActionsEl = actions;
+    this.installActionBarScrollGuard(actions);
 	
     if (Platform.isDesktopApp) {
       const closeButton = actions.createEl("button", {
@@ -816,17 +919,6 @@ export class CookbookView extends ItemView {
         window.close();
       });
     }
-
-    const reloadButton = actions.createEl("button", {
-      cls: "cookbook-browser-action",
-      attr: {
-        "aria-label": t("app.reloadCookbook"),
-        title: t("app.reloadCookbook"),
-      },
-    });
-
-    setIcon(reloadButton, "refresh-cw");
-    reloadButton.addEventListener("click", () => void this.reload());
 
     const isGuestSelection = this.screen.kind === "guests";
     const guestButton = actions.createEl("button", {
@@ -880,6 +972,8 @@ export class CookbookView extends ItemView {
       };
       this.render();
     });
+		
+		this.renderQuickAccessRecipeActions(actions);
 	
     if (this.screen.kind === "browser") {
       const isImageMode = this.recipeBrowserDisplayMode === "images";
@@ -937,8 +1031,54 @@ export class CookbookView extends ItemView {
       });
     }
 	
+    if (this.screen.kind === "technique") {
+      const techniqueScreen = this.screen;
+
+      const backToRecipeButton = actions.createEl("button", {
+        cls: [
+          "cookbook-browser-action",
+          "cookbook-back-to-recipe-action",
+        ],
+        attr: {
+          "aria-label": t("actions.backToRecipe"),
+          title: t("actions.backToRecipe"),
+        },
+      });
+
+      setIcon(backToRecipeButton, "utensils");
+
+      backToRecipeButton.addEventListener("click", () => {
+        this.screen = {
+          kind: "cook",
+          recipe: techniqueScreen.recipe,
+          page: techniqueScreen.page,
+        };
+        this.render();
+      });
+    }
+	
     if (this.screen.kind === "cook") {
       const recipe = this.screen.recipe;
+			
+      const pinRecipeButton = actions.createEl("button", {
+        cls: [
+          "cookbook-browser-action",
+          "cookbook-pin-recipe-action",
+          this.plugin.getQuickAccessRecipeIds().includes(recipe.id)
+            ? "is-active"
+            : "",
+        ],
+        attr: {
+          "aria-label": t("actions.pinRecipe"),
+          title: t("actions.pinRecipe"),
+        },
+      });
+
+      setIcon(pinRecipeButton, "bookmark-plus");
+
+      pinRecipeButton.addEventListener("click", () => {
+        void this.pinRecipeForQuickAccess(recipe, true);
+      });
 
       const isInShoppingList = this.plugin.isRecipeInShoppingList(recipe.id);
 
@@ -961,7 +1101,10 @@ export class CookbookView extends ItemView {
         },
       });
 
-      setIcon(shoppingButton, isInShoppingList ? "shopping-cart" : "plus");
+      setIcon(
+        shoppingButton,
+        isInShoppingList ? "shopping-basket" : "plus",
+      );
 
       shoppingButton.addEventListener("click", () => {
         void this.toggleRecipeShoppingList(recipe);
@@ -1022,32 +1165,24 @@ export class CookbookView extends ItemView {
       });
     }
 	
-    const hasShoppingPlanningState =
-      this.plugin.getShoppingRecipeIds().length > 0 ||
-      this.plugin.getShoppingExcludedIngredientIds().length > 0 ||
-      this.plugin.getActiveGuestIds().length > 0 ||
-	  this.plugin.getPreparedRecipeIds().length > 0 ||
-      Object.keys(this.plugin.settings.manualRecipeScaleOverrides).length > 0 ||
-      Boolean(this.plugin.settings.shoppingLocationId);
+    this.resetShoppingPlanningButton = actions.createEl("button", {
+      cls: [
+        "cookbook-browser-action",
+        "cookbook-reset-shopping-planning-action",
+      ],
+      attr: {
+        "aria-label": t("actions.resetShoppingPlanning"),
+        title: t("actions.resetShoppingPlanning"),
+      },
+    });
 
-    if (hasShoppingPlanningState) {
-      const resetShoppingPlanningButton = actions.createEl("button", {
-        cls: [
-          "cookbook-browser-action",
-          "cookbook-reset-shopping-planning-action",
-        ],
-        attr: {
-          "aria-label": t("actions.resetShoppingPlanning"),
-          title: t("actions.resetShoppingPlanning"),
-        },
-      });
+    setIcon(this.resetShoppingPlanningButton, "rotate-ccw");
 
-      setIcon(resetShoppingPlanningButton, "rotate-ccw");
+    this.resetShoppingPlanningButton.addEventListener("click", () => {
+      void this.requestShoppingPlanningReset();
+    });
 
-      resetShoppingPlanningButton.addEventListener("click", () => {
-        void this.requestShoppingPlanningReset();
-      });
-    }
+    this.updateShoppingPlanningResetAction();
 	
     const createRecipeButton = actions.createEl("button", {
       cls: [
@@ -1178,6 +1313,239 @@ export class CookbookView extends ItemView {
       void this.toggleIngredientAllergens();
     });
   }
+	
+  private hasShoppingPlanningState(): boolean {
+    return (
+      this.plugin.getShoppingRecipeIds().length > 0 ||
+      this.plugin.getShoppingExcludedIngredientIds().length > 0 ||
+      this.plugin.getActiveGuestIds().length > 0 ||
+      this.plugin.getPreparedRecipeIds().length > 0 ||
+      Object.keys(this.plugin.settings.manualRecipeScaleOverrides).length > 0 ||
+      Boolean(this.plugin.settings.shoppingLocationId) ||
+      this.plugin.getQuickAccessRecipeIds().length > 0
+    );
+  }
+	
+  private renderQuickAccessRecipeActions(
+    parent: HTMLElement,
+  ): void {
+    const recipeById = new Map(
+      this.recipes.map((recipe) => [recipe.id, recipe]),
+    );
+
+    const quickAccessRecipes = this.plugin
+      .getQuickAccessRecipeIds()
+      .flatMap((recipeId) => {
+        const recipe = recipeById.get(recipeId);
+        return recipe ? [recipe] : [];
+      });
+
+    for (const [index, recipe] of quickAccessRecipes.entries()) {
+      this.renderQuickAccessRecipeAction(parent, recipe, index);
+    }
+  }
+
+  private renderQuickAccessRecipeAction(
+    parent: HTMLElement,
+    recipe: Recipe,
+    index: number,
+  ): void {
+    let longPressTimer: number | null = null;
+    let pointerStartX = 0;
+    let pointerStartY = 0;
+    let suppressClick = false;
+
+    const button = parent.createEl("button", {
+      cls: [
+        "cookbook-browser-action",
+        "cookbook-quick-access-recipe-action",
+        this.screen.kind === "cook" && this.screen.recipe.id === recipe.id
+          ? "is-active"
+          : "",
+      ],
+      text: String(index + 1),
+      attr: {
+        "aria-label": t("actions.openQuickAccessRecipe", {
+          number: index + 1,
+          title: recipe.title,
+        }),
+        title: t("actions.openQuickAccessRecipe", {
+          number: index + 1,
+          title: recipe.title,
+        }),
+      },
+    });
+
+    const clearLongPress = (): void => {
+      if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+
+    button.addEventListener("click", (event) => {
+      if (suppressClick) {
+        suppressClick = false;
+        event.preventDefault();
+        return;
+      }
+
+      this.screen = {
+        kind: "cook",
+        recipe,
+        page: this.getSavedCookingPage(recipe.id),
+      };
+      this.render();
+    });
+
+    button.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      void this.removeQuickAccessRecipeAt(index);
+    });
+
+    button.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "touch") {
+        return;
+      }
+
+      pointerStartX = event.clientX;
+      pointerStartY = event.clientY;
+
+      longPressTimer = window.setTimeout(() => {
+        longPressTimer = null;
+        suppressClick = true;
+        void this.removeQuickAccessRecipeAt(index);
+      }, 2_000);
+    });
+
+    button.addEventListener("pointermove", (event) => {
+      if (longPressTimer === null) {
+        return;
+      }
+
+      if (
+        Math.abs(event.clientX - pointerStartX) > 12 ||
+        Math.abs(event.clientY - pointerStartY) > 12
+      ) {
+        clearLongPress();
+      }
+    });
+
+    button.addEventListener("pointerup", clearLongPress);
+    button.addEventListener("pointercancel", clearLongPress);
+    button.addEventListener("pointerleave", clearLongPress);
+  }
+
+  private async pinRecipeForQuickAccess(
+    recipe: Recipe,
+    showNotice: boolean,
+  ): Promise<void> {
+    const result = await this.plugin.pinRecipeForQuickAccess(recipe.id);
+
+    if (showNotice) {
+      if (result === "added") {
+        this.plugin.notice(
+          t("notices.recipePinnedForQuickAccess", {
+            title: recipe.title,
+          }),
+        );
+      } else if (result === "already-added") {
+        this.plugin.notice(
+          t("notices.recipeAlreadyPinnedForQuickAccess", {
+            title: recipe.title,
+          }),
+        );
+      } else {
+        this.plugin.notice(
+          t("notices.quickAccessRecipeLimitReached", {
+            count: MAX_QUICK_ACCESS_RECIPES,
+          }),
+        );
+      }
+    }
+
+    if (result === "added" || showNotice) {
+      this.render();
+    }
+  }
+
+  private async removeQuickAccessRecipeAt(
+    index: number,
+  ): Promise<void> {
+    await this.plugin.removeQuickAccessRecipeAt(index);
+    this.render();
+  }
+
+  private installActionBarScrollGuard(
+    scrollContainer: HTMLElement,
+  ): void {
+    let touchStartY: number | null = null;
+
+    scrollContainer.addEventListener(
+      "touchstart",
+      (event) => {
+        const touch = event.touches[0];
+
+        if (touch) {
+          touchStartY = touch.clientY;
+        }
+      },
+      { capture: true, passive: true },
+    );
+
+    scrollContainer.addEventListener(
+      "touchmove",
+      (event) => {
+        const touch = event.touches[0];
+
+        if (
+          touchStartY === null ||
+          !touch ||
+          scrollContainer.scrollTop > 0 ||
+          touch.clientY <= touchStartY
+        ) {
+          return;
+        }
+
+        if (event.cancelable) {
+          event.preventDefault();
+        }
+
+        event.stopPropagation();
+      },
+      { capture: true, passive: false },
+    );
+
+    const clearTouchStart = (): void => {
+      touchStartY = null;
+    };
+
+    scrollContainer.addEventListener(
+      "touchend",
+      clearTouchStart,
+      { capture: true, passive: true },
+    );
+    scrollContainer.addEventListener(
+      "touchcancel",
+      clearTouchStart,
+      { capture: true, passive: true },
+    );
+  }
+
+  private updateShoppingPlanningResetAction(): void {
+    const button = this.resetShoppingPlanningButton;
+
+    if (!button) {
+      return;
+    }
+
+    const isVisible = this.hasShoppingPlanningState();
+
+    button.toggleClass("is-hidden", !isVisible);
+    button.disabled = !isVisible;
+    button.tabIndex = isVisible ? 0 : -1;
+    button.setAttribute("aria-hidden", String(!isVisible));
+  }
 
   private async toggleIngredientAllergens(): Promise<void> {
     this.plugin.settings.showIngredientAllergens =
@@ -1297,6 +1665,7 @@ export class CookbookView extends ItemView {
             title: recipe.title,
           }),
     );
+		this.updateShoppingPlanningResetAction();
 
     if (this.screen.kind === "browser") {
       const recipeGridScrollTop = this.browserRecipeGridEl?.scrollTop ?? 0;
@@ -1444,9 +1813,12 @@ export class CookbookView extends ItemView {
       locationSelect.value = selectedLocationId ?? "";
 
       locationSelect.addEventListener("change", () => {
-        void this.plugin
-          .setShoppingLocation(locationSelect.value || undefined)
-          .then(() => this.refreshShoppingList());
+        void this.plugin.setShoppingLocation(
+          locationSelect.value || undefined,
+        ).then(() => {
+          this.updateShoppingPlanningResetAction();
+          this.refreshShoppingList();
+        });
       });
     }
 
@@ -1513,6 +1885,7 @@ export class CookbookView extends ItemView {
     );
 	
     const allItems = resolvedShoppingList.items;
+		const displayOnlyUnits = this.plugin.getDisplayOnlyUnits();
     const items = allItems.filter(
       (item) => !excludedIngredientIds.has(item.ingredient.id),
     );
@@ -1617,9 +1990,11 @@ export class CookbookView extends ItemView {
       const row = list.createDiv("cookbook-shopping-item");
       row.createEl("strong", { text: item.ingredient.name });
 
-      row.createSpan({
-        text: `${formatNumber(item.amount)} ${item.unit}`,
-      });
+      if (!isDisplayOnlyUnit(item.unit, displayOnlyUnits)) {
+        row.createSpan({
+          text: `${formatNumber(item.amount)} ${item.unit}`,
+        });
+      }
 	  
       const removeButton = row.createEl("button", {
         cls: "clickable-icon cookbook-shopping-item-remove",
@@ -1636,7 +2011,10 @@ export class CookbookView extends ItemView {
       removeButton.addEventListener("click", () => {
         void this.plugin
           .setShoppingIngredientExcluded(item.ingredient.id, true)
-          .then(() => this.refreshShoppingList());
+          .then(() => {
+            this.updateShoppingPlanningResetAction();
+            this.refreshShoppingList();
+          });
       });
 
       if (this.plugin.settings.shoppingStoreMode === "ingredient-stores") {
@@ -1677,7 +2055,9 @@ export class CookbookView extends ItemView {
         );
 
         row.createSpan({
-          text: `${item.ingredient.name} (${formatNumber(item.amount)} ${item.unit})`,
+          text: isDisplayOnlyUnit(item.unit, displayOnlyUnits)
+            ? item.ingredient.name
+            : `${item.ingredient.name} (${formatNumber(item.amount)} ${item.unit})`,
         });
 
         const restoreButton = row.createEl("button", {
@@ -1687,7 +2067,10 @@ export class CookbookView extends ItemView {
         restoreButton.addEventListener("click", () => {
           void this.plugin
             .setShoppingIngredientExcluded(item.ingredient.id, false)
-            .then(() => this.refreshShoppingList());
+            .then(() => {
+              this.updateShoppingPlanningResetAction();
+              this.refreshShoppingList();
+            });
         });
       }
     }
@@ -1735,7 +2118,8 @@ export class CookbookView extends ItemView {
           ),
         ],
         items,
-		manualItems,
+		    manualItems,
+        displayOnlyUnits,
         activeStorePlan.marketIds.map(
           (marketId) => marketById.get(marketId)?.name ?? marketId,
         ),
@@ -1810,7 +2194,10 @@ export class CookbookView extends ItemView {
       checkbox.addEventListener("change", () => {
         void this.plugin
           .setRecipePrepared(option.recipe.id, checkbox.checked)
-          .then(() => this.refreshShoppingList());
+          .then(() => {
+            this.updateShoppingPlanningResetAction();
+            this.refreshShoppingList();
+          });
       });
     }
   }
@@ -1876,7 +2263,10 @@ export class CookbookView extends ItemView {
 
       void this.plugin
         .addManualShoppingItem(name, amount, unitInput.value)
-        .then(() => this.refreshShoppingList());
+        .then(() => {
+          this.updateShoppingPlanningResetAction();
+          this.refreshShoppingList();
+        });
     };
 
     addButton.addEventListener("click", addManualItem);
@@ -1920,7 +2310,10 @@ export class CookbookView extends ItemView {
       removeButton.addEventListener("click", () => {
         void this.plugin
           .removeManualShoppingItem(item.id)
-          .then(() => this.refreshShoppingList());
+          .then(() => {
+            this.updateShoppingPlanningResetAction();
+            this.refreshShoppingList();
+          });
       });
     }
   }
@@ -2234,13 +2627,23 @@ export class CookbookView extends ItemView {
         pageEl,
         plan.ingredients,
         this.plugin.settings.showIngredientAllergens,
+				this.plugin.getDisplayOnlyUnits(),
         (preparationRecipeId) =>
           this.openPreparationRecipe(preparationRecipeId),
+        (linkPath) => this.openTechniqueFromRecipe(recipe, safePage, linkPath),
       );
 	  
-	  this.renderRecipeTips(pageEl, recipe.tips);
+	  this.renderRecipeTips(
+        pageEl,
+        recipe.tips,
+        (linkPath) => this.openTechniqueFromRecipe(recipe, safePage, linkPath),
+      );
 	  
-	  this.renderRecipePairings(pageEl, recipe);
+	  this.renderRecipePairings(
+        pageEl,
+        recipe,
+        (linkPath) => this.openTechniqueFromRecipe(recipe, safePage, linkPath),
+      );
     }
 
     if (currentPage.kind === "step") {
@@ -2256,17 +2659,29 @@ export class CookbookView extends ItemView {
         pageEl,
         currentPage.step.ingredients,
         this.plugin.settings.showIngredientAllergens,
+				this.plugin.getDisplayOnlyUnits(),
         (preparationRecipeId) =>
           this.openPreparationRecipe(preparationRecipeId),
+        (linkPath) => this.openTechniqueFromRecipe(recipe, safePage, linkPath),
       );
 
       const instructionList = pageEl.createEl("ol", "cookbook-instructions");
 
       for (const instruction of currentPage.step.instructions) {
-        instructionList.createEl("li", { text: instruction });
+        const instructionEl = instructionList.createEl("li");
+        renderCookbookLinkedText(
+          instructionEl,
+          instruction,
+          (linkPath) =>
+            this.openTechniqueFromRecipe(recipe, safePage, linkPath),
+        );
       }
 	  
-	  this.renderRecipeTips(pageEl, currentPage.step.tips);
+	  this.renderRecipeTips(
+        pageEl,
+        currentPage.step.tips,
+        (linkPath) => this.openTechniqueFromRecipe(recipe, safePage, linkPath),
+      );
 
       if (currentPage.step.timerMinutes) {
         this.renderCookingTimerControls(
@@ -2545,8 +2960,148 @@ export class CookbookView extends ItemView {
   ): string {
     return `recipe:${recipe.id}:step:${stepIndex}`;
   }
+	
+  private async openTechniqueFromRecipe(
+    recipe: Recipe,
+    page: number,
+    linkPath: string,
+  ): Promise<void> {
+    await this.openTechnique(linkPath, recipe, page);
+  }
+
+  private async openTechnique(
+    linkPath: string,
+    recipe: Recipe,
+    page: number,
+    sourcePath = "",
+  ): Promise<void> {
+    const normalizedLinkPath = linkPath
+      .split("#")[0]
+      ?.trim();
+
+    if (!normalizedLinkPath) {
+      return;
+    }
+
+    const file = this.app.metadataCache.getFirstLinkpathDest(
+      normalizedLinkPath,
+      sourcePath,
+    );
+
+    if (
+      !(file instanceof TFile) ||
+      file.extension.toLocaleLowerCase() !== "md"
+    ) {
+      this.plugin.notice(
+        t("notices.techniqueNoteNotFound", {
+          path: normalizedLinkPath,
+        }),
+      );
+      return;
+    }
+
+    await this.plugin.pinRecipeForQuickAccess(recipe.id);
+
+    this.screen = {
+      kind: "technique",
+      file,
+      recipe,
+      page,
+    };
+    this.render();
+  }
+
+  private renderTechnique(
+    file: TFile,
+    recipe: Recipe,
+    page: number,
+  ): void {
+    const root = this.containerEl.createDiv({
+      cls: [
+        "cookbook-root",
+        "cookbook-cooking-screen",
+        "cookbook-technique-screen",
+      ],
+    });
+
+    const technique = root.createDiv("cookbook-technique");
+    const content = technique.createDiv("cookbook-technique-content");
+
+    this.renderBrowserActions(root);
+
+    content.createDiv({
+      cls: "cookbook-technique-loading",
+      text: t("cooking.loadingTechnique"),
+    });
+
+    content.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target;
+
+        if (!(target instanceof Element)) {
+          return;
+        }
+
+        const link = target.closest<HTMLAnchorElement>(
+          "a.internal-link",
+        );
+        const linkPath =
+          link?.dataset.href ??
+          link?.getAttribute("data-href") ??
+          link?.getAttribute("href");
+
+        if (!linkPath || linkPath.startsWith("#")) {
+          return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        void this.openTechnique(
+          linkPath,
+          recipe,
+          page,
+          file.path,
+        );
+      },
+      true,
+    );
+
+    void this.renderTechniqueMarkdown(content, file);
+  }
+
+  private async renderTechniqueMarkdown(
+    content: HTMLElement,
+    file: TFile,
+  ): Promise<void> {
+    try {
+      const markdown = await this.app.vault.read(file);
+
+      content.empty();
+
+      await MarkdownRenderer.render(
+        this.app,
+        markdown,
+        content,
+        file.path,
+        this,
+      );
+    } catch (error) {
+      content.empty();
+      content.createDiv({
+        cls: "cookbook-empty-state",
+        text:
+          error instanceof Error
+            ? error.message
+            : t("cooking.techniqueLoadError"),
+      });
+    }
+  }
   
-  private openPreparationRecipe(preparationRecipeId: string): void {
+  private async openPreparationRecipe(
+    preparationRecipeId: string,
+  ): Promise<void> {
     const recipe = this.recipes.find(
       (entry) => entry.id === preparationRecipeId,
     );
@@ -2560,6 +3115,13 @@ export class CookbookView extends ItemView {
       return;
     }
 
+    if (this.screen.kind === "cook") {
+      await this.pinRecipeForQuickAccess(
+        this.screen.recipe,
+        false,
+      );
+    }
+
     this.screen = {
       kind: "cook",
       recipe,
@@ -2571,6 +3133,7 @@ export class CookbookView extends ItemView {
   private renderRecipePairings(
     parent: HTMLElement,
     recipe: Recipe,
+		onOpenTechnique?: (linkPath: string) => void | Promise<void>,
   ): void {
     const pairings = recipe.pairsWellWith ?? [];
 
@@ -2586,13 +3149,18 @@ export class CookbookView extends ItemView {
     const list = section.createDiv("cookbook-recipe-pairing-list");
 
     for (const pairing of pairings) {
-      this.renderRecipePairing(list, pairing);
+      this.renderRecipePairing(
+        list,
+        pairing,
+        onOpenTechnique,
+      );
     }
   }
   
   private renderRecipeTips(
     parent: HTMLElement,
     tips: RecipeTip[] | undefined,
+		onOpenTechnique?: (linkPath: string) => void | Promise<void>,
   ): void {
     const visibleTips = (tips ?? []).filter(
       (tip) => tip.heading.trim() || tip.text.trim(),
@@ -2614,9 +3182,12 @@ export class CookbookView extends ItemView {
       }
 
       if (tip.text.trim()) {
-        tipEl.createEl("p", {
-          text: tip.text.trim(),
-        });
+        const text = tipEl.createEl("p");
+        renderCookbookLinkedText(
+          text,
+          tip.text.trim(),
+          onOpenTechnique,
+        );
       }
     }
   }
@@ -2624,16 +3195,22 @@ export class CookbookView extends ItemView {
   private renderRecipePairing(
     parent: HTMLElement,
     pairing: RecipePairing,
+		onOpenTechnique?: (linkPath: string) => void | Promise<void>,
   ): void {
     const linkedRecipe = pairing.recipeId
       ? this.recipes.find((recipe) => recipe.id === pairing.recipeId)
       : undefined;
 
     if (!linkedRecipe) {
-      parent.createDiv({
+      const text = parent.createDiv({
         cls: "cookbook-recipe-pairing-text",
-        text: pairing.text ?? pairing.recipeId ?? "",
       });
+
+      renderCookbookLinkedText(
+        text,
+        pairing.text ?? pairing.recipeId ?? "",
+        onOpenTechnique,
+      );
       return;
     }
 
@@ -2709,14 +3286,21 @@ export class CookbookView extends ItemView {
     if (page < 0) {
       this.screen = { kind: "browser" };
     } else {
+      const safePage = Math.min(page, pageCount - 1);
+
+      this.cookingPageByRecipeId.set(recipe.id, safePage);
       this.screen = {
         kind: "cook",
         recipe,
-        page: Math.min(page, pageCount - 1),
+        page: safePage,
       };
     }
 
     this.render();
+  }
+	
+  private getSavedCookingPage(recipeId: string): number {
+    return this.cookingPageByRecipeId.get(recipeId) ?? 0;
   }
   
   private getRecipePackageStoreIds(
@@ -3084,6 +3668,7 @@ export class CookbookView extends ItemView {
     }
 
     await this.plugin.setActiveGuestIds(this.selectedPersonIds);
+		this.updateShoppingPlanningResetAction();
 
     if (this.screen.kind === "guests") {
       this.refreshGuestList();
@@ -3329,7 +3914,13 @@ function renderIngredientGrid(
   parent: HTMLElement,
   ingredients: ScaledIngredient[],
   showAllergens: boolean,
-  onOpenPreparationRecipe?: (recipeId: string) => void,
+	displayOnlyUnits: Iterable<string>,
+  onOpenPreparationRecipe?: (
+    recipeId: string,
+  ) => void | Promise<void>,
+  onOpenTechnique?: (
+    linkPath: string,
+  ) => void | Promise<void>,
 ): void {
   const grid = parent.createDiv("cookbook-ingredient-grid");
 
@@ -3357,11 +3948,13 @@ function renderIngredientGrid(
         .join(" "),
     });
 
-    const amount = `${formatNumber(item.displayAmount)} ${getIngredientUnit(
-      item,
-    )}`;
+    const unit = getIngredientUnit(item);
 
-    card.createDiv({ text: amount });
+    if (!isDisplayOnlyUnit(unit, displayOnlyUnits)) {
+      card.createDiv({
+        text: `${formatNumber(item.displayAmount)} ${unit}`,
+      });
+    }
 	
     if (item.usesAlternative) {
       card.createEl("small", {
@@ -3384,7 +3977,12 @@ function renderIngredientGrid(
     }
 
     if (item.note) {
-      card.createEl("small", { text: item.note });
+      const note = card.createEl("small");
+      renderCookbookLinkedText(
+        note,
+        item.note,
+        onOpenTechnique,
+      );
     }
 
     if (item.preparationRecipeId && onOpenPreparationRecipe) {
@@ -3394,15 +3992,81 @@ function renderIngredientGrid(
       });
 
       preparationButton.addEventListener("click", () => {
-        onOpenPreparationRecipe(item.preparationRecipeId ?? "");
+        void onOpenPreparationRecipe(item.preparationRecipeId ?? "");
       });
     }
   }
 }
 
+function renderCookbookLinkedText(
+  parent: HTMLElement,
+  text: string,
+  onOpenTechnique?: (
+    linkPath: string,
+  ) => void | Promise<void>,
+): void {
+  const linkPattern = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+  let previousIndex = 0;
+  let match: RegExpExecArray | null;
+
+  const appendPlainText = (value: string): void => {
+    const lines = value.split("\n");
+
+    for (const [index, line] of lines.entries()) {
+      if (index > 0) {
+        parent.createEl("br");
+      }
+
+      parent.appendText(line);
+    }
+  };
+
+  while ((match = linkPattern.exec(text)) !== null) {
+    appendPlainText(text.slice(previousIndex, match.index));
+
+    const linkPath = match[1]?.trim() ?? "";
+    const label =
+      match[2]?.trim() ||
+      linkPath.split("/").at(-1) ||
+      linkPath;
+
+    if (!linkPath || !onOpenTechnique) {
+      appendPlainText(match[0]);
+      previousIndex = linkPattern.lastIndex;
+      continue;
+    }
+
+    const link = parent.createEl("button", {
+      cls: "internal-link cookbook-technique-link",
+      text: label,
+      attr: {
+        type: "button",
+        "aria-label": t("cooking.openTechnique", {
+          title: label,
+        }),
+        title: t("cooking.openTechnique", {
+          title: label,
+        }),
+      },
+    });
+
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void onOpenTechnique(linkPath);
+    });
+
+    previousIndex = linkPattern.lastIndex;
+  }
+
+  appendPlainText(text.slice(previousIndex));
+}
+
 function getIngredientUnit(item: ScaledIngredient): string {
   const singularUnit = item.unit ?? item.ingredient.defaultUnit;
-  const pluralUnit = item.unitPlural ?? item.ingredient.defaultUnitPlural;
+  const pluralUnit =
+    item.unitPlural ??
+    (item.unit ? item.unit : item.ingredient.defaultUnitPlural);
 
   if (Math.abs(item.displayAmount - 1) < 0.0001 || !pluralUnit) {
     return singularUnit;
@@ -3444,6 +4108,7 @@ function formatShoppingEmail(
     notes: string[];
   }>,
   manualItems: ManualShoppingItem[],
+	displayOnlyUnits: Iterable<string>,
   marketNames: string[],
 ): string {
   const lines = [
@@ -3466,7 +4131,14 @@ function formatShoppingEmail(
     t("shopping.emailIngredients"),
     ...items.map((item) => {
       const note = item.notes.length > 0 ? ` (${item.notes.join("; ")})` : "";
-      return `- ${formatNumber(item.amount)} ${item.unit} ${item.ingredient.name}${note}`;
+      const quantity = isDisplayOnlyUnit(
+        item.unit,
+        displayOnlyUnits,
+      )
+        ? ""
+        : `${formatNumber(item.amount)} ${item.unit} `;
+
+      return `- ${quantity}${item.ingredient.name}${note}`;
     }),
   );
   

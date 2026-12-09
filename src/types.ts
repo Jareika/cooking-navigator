@@ -123,6 +123,7 @@ export interface CookbookSettings {
   confirmShoppingPlanningReset: boolean;
   showPackageSuggestions: boolean;
   showIngredientAllergens: boolean;
+	displayOnlyUnits: string[];
   preventSidePaneSwipes: boolean;
   cookbookFocusMode: boolean;
   categoryButtons: CategoryButtonSettings[];
@@ -146,6 +147,7 @@ export interface CookbookSettings {
   timerAlarmVolume: number;
   utensils: CookbookUtensil[];
   selectedUtensilIdsByRecipe: Record<string, string>;
+	quickAccessRecipeIds: string[];
 }
 
 export interface CategoryButtonSettings {
